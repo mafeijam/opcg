@@ -104,7 +104,7 @@ export function parseSeriesCards(html) {
     .toArray()
 }
 
-export function buildCardListPayload(all) {
+export function buildCardListPayload(all, seriesList = []) {
   // Deep-clone items before grouping so callers can safely reuse raw card arrays
   const res = group(structuredClone(all))
 
@@ -133,6 +133,7 @@ export function buildCardListPayload(all) {
       cost,
       alt,
       get,
+      series: seriesList,
       colors,
       block,
       power,
@@ -161,7 +162,7 @@ export function getSourceImageUrl(imgUrl) {
 
 function group(all) {
   const grouped = all.reduce((carry, item) => {
-    const alt = /\(異圖卡\)/.test(item.name)
+    const alt = /\(異圖卡\)/.test(item.name) || /_p\d+\./i.test(getImageFilename(item.img))
 
     item.name = item.name.replace('(異圖卡)', '')
     const key = item.num
@@ -173,13 +174,18 @@ function group(all) {
     carry[key].alt ??= []
 
     carry[key].get ??= new Set()
+    carry[key].series ??= new Set()
 
     carry[key].alt.push(alt)
     carry[key].img.push([item.img, item.get, alt || item.rare === 'SP卡', item.rare])
     carry[key].get.add(item.get)
+    if (item.series) {
+      carry[key].series.add(item.series)
+    }
 
     delete item.img
     delete item.get
+    delete item.series
     carry[key].data = item
 
     return carry
@@ -187,6 +193,7 @@ function group(all) {
 
   return Object.values(grouped).map(g => {
     g.get = [...g.get]
+    g.series = [...g.series]
 
     let [key, val] = g.data.cost
     val = val.replace('-', '0')

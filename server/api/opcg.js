@@ -36,7 +36,7 @@ export default defineEventHandler(async event => {
 
   const cached = await storage.getItem('opcg-list')
 
-  if (cached) {
+  if (cached?.meta?.series) {
     return cached
   }
 
@@ -46,10 +46,10 @@ export default defineEventHandler(async event => {
 
   for (const l of list) {
     const op = await getData(l.val, query.clear_list)
-    all = all.concat(op)
+    all = all.concat(op.map(card => ({ ...card, series: l.val })))
   }
 
-  const final = buildCardListPayload(all)
+  const final = buildCardListPayload(all, list)
 
   await storage.setItem('opcg-list', final)
 

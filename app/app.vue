@@ -149,7 +149,20 @@
               />
             </div>
 
-            <div class="col-12 col-md-4" />
+            <div class="col-12 col-md-4">
+              <FilterSelect
+                v-model="selectedSeries"
+                label="系列"
+                use-input
+                use-chips
+                clearable
+                multiple
+                outlined
+                emit-value
+                map-options
+                :options="seriesOptions"
+              />
+            </div>
 
             <div class="col-6 col-md-3">
               <QToggle v-model="alt" label="異畫" class="q-mr-md text-subtitle1" color="orange-8" />
@@ -329,6 +342,11 @@ const selectedFeature = useCookieState('selected-feature')
 const selectedAttr = useCookieState('selected-attr')
 const selectedRare = useCookieState('selected-rare')
 const selectedBlock = useCookieState('selected-block')
+const selectedSeries = useCookieState('selected-series')
+
+const seriesOptions = computed(() =>
+  (data.value?.meta?.series || []).map(s => ({ label: s.name, value: s.val })),
+)
 
 const selectedCounter = useCookieState('selected-counter', makeRange(data.value.meta.counter))
 const selectedLife = useCookieState('selected-life', makeRange(data.value.meta.life))
@@ -348,6 +366,7 @@ function resetQuery() {
   selectedAttr.value = null
   selectedRare.value = null
   selectedBlock.value = null
+  selectedSeries.value = null
   selectedCounter.value = makeRange(data.value.meta.counter)
   selectedLife.value = makeRange(data.value.meta.life)
   selectedCost.value = makeRange(data.value.meta.cost)
@@ -408,6 +427,7 @@ const items = computed(() => {
   const effectSet = toLowerSet(selectedEffect.value)
   const rareSet = toLowerSet(selectedRare.value)
   const blockSet = toLowerSet(selectedBlock.value)
+  const seriesSet = selectedSeries.value?.length ? new Set(selectedSeries.value) : null
   const favSet = favToggle.value ? new Set(favs.value) : null
 
   const lifeMin = +selectedLife.value.min
@@ -441,6 +461,7 @@ const items = computed(() => {
     if (effectSet && !d.match.some(m => effectSet.has(m.toLowerCase()))) continue
     if (rareSet && !r.rare.some(x => rareSet.has(x.toLowerCase()))) continue
     if (blockSet && !blockSet.has(String(d.block).toLowerCase())) continue
+    if (seriesSet && !r.series?.some(s => seriesSet.has(s))) continue
 
     const costVal = +d.cost[1]
     if (d.cost[0] === '生命值' && (costVal < lifeMin || costVal > lifeMax)) continue

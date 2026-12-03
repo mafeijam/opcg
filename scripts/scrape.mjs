@@ -91,10 +91,10 @@ async function scrapeCards({ refresh, series: targetSeries }) {
       console.log(`  Saved ${cards.length} cards to .data/${key}`)
     }
 
-    all = all.concat(cards)
+    all = all.concat(cards.map(card => ({ ...card, series: series.val })))
   }
 
-  const payload = buildCardListPayload(all)
+  const payload = buildCardListPayload(all, seriesList)
   writeDataItem('opcg-list', payload)
   console.log(
     `Saved ${payload.data.length} grouped cards (${all.length} total variants) to .data/opcg-list`,
