@@ -14,7 +14,9 @@ import {
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, '..')
 const DATA_DIR = path.join(PROJECT_ROOT, '.data')
-const DEFAULT_IMG_DIR = '/home/jw/code/play1/img'
+const DEFAULT_IMG_DIR = path.join(PROJECT_ROOT, 'img')
+// Promo and limited product series are updated in place under the same IDs
+const MUTABLE_SERIES = new Set(['554801', '554901'])
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -68,23 +70,17 @@ function writeDataItem(key, value) {
 }
 
 async function scrapeCards({ refresh, series: targetSeries }) {
-  let seriesList = refresh ? null : readDataItem('opcg-series')
-
-  if (!seriesList) {
-    console.log(`Fetching series list from ${OPCG_LIST_URL}...`)
-    const html = await fetchHtml(OPCG_LIST_URL)
-    seriesList = parseSeriesList(html)
-    writeDataItem('opcg-series', seriesList)
-    console.log(`Saved ${seriesList.length} series to .data/opcg-series`)
-  } else {
-    console.log(`Using cached .data/opcg-series (${seriesList.length} series)`)
-  }
+  console.log(`Fetching series list from ${OPCG_LIST_URL}...`)
+  const seriesHtml = await fetchHtml(OPCG_LIST_URL)
+  const seriesList = parseSeriesList(seriesHtml)
+  writeDataItem('opcg-series', seriesList)
+  console.log(`Saved ${seriesList.length} series to .data/opcg-series`)
 
   let all = []
 
   for (const series of seriesList) {
     const key = `opcg-${series.val}`
-    const shouldFetch = refresh || targetSeries === series.val
+    const shouldFetch = refresh || targetSeries === series.val || MUTABLE_SERIES.has(series.val)
     let cards = shouldFetch ? null : readDataItem(key)
 
     if (!cards) {

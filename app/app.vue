@@ -29,6 +29,7 @@
                 v-model="query"
                 label="卡號/卡名"
                 clearable
+                debounce="150"
                 color="orange-8"
                 label-color="grey-7"
               />
@@ -346,6 +347,7 @@ function resetQuery() {
   selectedFeature.value = null
   selectedAttr.value = null
   selectedRare.value = null
+  selectedBlock.value = null
   selectedCounter.value = makeRange(data.value.meta.counter)
   selectedLife.value = makeRange(data.value.meta.life)
   selectedCost.value = makeRange(data.value.meta.cost)
@@ -356,148 +358,108 @@ function resetQuery() {
   page.value = 1
 }
 
-const fuseQuery = computed(() => {
-  function joinValue(values) {
-    return [...(values ? values : [])].map(i => `="${i}"`).join('|')
-  }
+const typeOrder = { 領航: 0, 角色: 1, 事件: 2, 舞台: 3 }
+const collatorZh = new Intl.Collator('zh-hant', { numeric: true, sensitivity: 'base' })
+const collatorDefault = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
-  const search = {
-    query: query.value,
-    type: [...(selectedType.value ? selectedType.value : [])].join('|'),
-    feature: joinValue(selectedFeature.value),
-    attr: joinValue(selectedAttr.value),
-    color: joinValue(selectedColor.value),
-    effect: joinValue(selectedEffect.value),
-    rare: joinValue(selectedRare.value),
-    block: joinValue(selectedBlock.value),
-  }
-
-  return Object.fromEntries(Object.entries(search).filter(([_k, v]) => Boolean(v)))
+// Pre-sort once since sort order depends only on static card attributes
+const sortedData = computed(() => {
+  return [...(data.value?.data || [])].sort((a, b) => {
+    const typeDiff = (typeOrder[a.data.type] ?? -1) - (typeOrder[b.data.type] ?? -1)
+    return (
+      typeDiff ||
+      collatorZh.compare(a.data.color[0], b.data.color[0]) ||
+      collatorDefault.compare(a.data.cost[1], b.data.cost[1]) ||
+      collatorDefault.compare(a.data.power, b.data.power) ||
+      collatorDefault.compare(a.data.num, b.data.num)
+    )
+  })
 })
 
-const items = computed(() => {
-  const fuse = new Fuse(data.value.data, {
+// Cache Fuse index once for free-text num/name search
+const queryFuse = computed(() => {
+  return new Fuse(sortedData.value, {
     keys: [
       {
         name: 'query',
         getFn: item => [item.data.num, item.data.name],
       },
-      {
-        name: 'type',
-        getFn: item => item.data.type,
-      },
-      {
-        name: 'feature',
-        getFn: item => item.data.feature,
-      },
-      {
-        name: 'attr',
-        getFn: item => item.data.attr,
-      },
-      {
-        name: 'color',
-        getFn: item => item.data.color,
-      },
-      {
-        name: 'effect',
-        getFn: item => item.data.match,
-      },
-      {
-        name: 'rare',
-        getFn: item => item.rare,
-      },
-      {
-        name: 'block',
-        getFn: item => item.data.block,
-      },
     ],
     threshold: 0.1,
     useExtendedSearch: true,
   })
+})
 
-  let results = [...data.value.data]
+function toLowerSet(values) {
+  return values?.length ? new Set(values.map(v => String(v).toLowerCase())) : null
+}
 
-  if (Object.keys(fuseQuery.value).length) {
-    results = [...fuse.search(fuseQuery.value).map(r => r.item)]
+const items = computed(() => {
+  const list = sortedData.value
+  const searchQuery = query.value?.trim()
+  const queryHits = searchQuery
+    ? new Set(queryFuse.value.search(searchQuery).map(r => r.refIndex))
+    : null
+
+  const typeSet = selectedType.value?.length ? new Set(selectedType.value) : null
+  const colorSet = selectedColor.value?.length ? new Set(selectedColor.value) : null
+  const featureSet = toLowerSet(selectedFeature.value)
+  const attrSet = toLowerSet(selectedAttr.value)
+  const effectSet = toLowerSet(selectedEffect.value)
+  const rareSet = toLowerSet(selectedRare.value)
+  const blockSet = toLowerSet(selectedBlock.value)
+  const favSet = favToggle.value ? new Set(favs.value) : null
+
+  const lifeMin = +selectedLife.value.min
+  const lifeMax = +selectedLife.value.max
+  const costMin = +selectedCost.value.min
+  const costMax = +selectedCost.value.max
+  const counterMin = +selectedCounter.value.min
+  const counterMax = +selectedCounter.value.max
+  const powerMin = +selectedPower.value.min
+  const powerMax = +selectedPower.value.max
+
+  const result = []
+
+  for (let i = 0; i < list.length; i++) {
+    if (queryHits && !queryHits.has(i)) continue
+
+    const r = list[i]
+    const d = r.data
+
+    if (typeSet && !typeSet.has(d.type)) continue
+    if (colorSet && !d.color.some(c => colorSet.has(c))) continue
+    if (featureSet && !d.feature.some(f => featureSet.has(f.toLowerCase()))) continue
+    if (
+      attrSet &&
+      !(Array.isArray(d.attr)
+        ? d.attr.some(a => attrSet.has(a.toLowerCase()))
+        : attrSet.has(String(d.attr).toLowerCase()))
+    ) {
+      continue
+    }
+    if (effectSet && !d.match.some(m => effectSet.has(m.toLowerCase()))) continue
+    if (rareSet && !r.rare.some(x => rareSet.has(x.toLowerCase()))) continue
+    if (blockSet && !blockSet.has(String(d.block).toLowerCase())) continue
+
+    const costVal = +d.cost[1]
+    if (d.cost[0] === '生命值' && (costVal < lifeMin || costVal > lifeMax)) continue
+    if (d.cost[0] === '費用' && (costVal < costMin || costVal > costMax)) continue
+
+    const counterVal = +d.counter
+    if (counterVal < counterMin || counterVal > counterMax) continue
+
+    const powerVal = +d.power
+    if (powerVal < powerMin || powerVal > powerMax) continue
+
+    if (alt.value && !r.alt) continue
+    if (trigger.value && d.trigger === '-') continue
+    if (favSet && !favSet.has(d.num)) continue
+
+    result.push(r)
   }
 
-  return results
-    .filter(r => {
-      if (r.data.cost[0] === '費用') {
-        return true
-      }
-      return (
-        +r.data.cost[1] >= +selectedLife.value.min &&
-        +r.data.cost[1] <= +selectedLife.value.max &&
-        r.data.cost[0] === '生命值'
-      )
-    })
-    .filter(r => {
-      if (r.data.cost[0] === '生命值') {
-        return true
-      }
-      return (
-        +r.data.cost[1] >= +selectedCost.value.min &&
-        +r.data.cost[1] <= +selectedCost.value.max &&
-        r.data.cost[0] === '費用'
-      )
-    })
-    .filter(r => {
-      return (
-        +r.data.counter >= +selectedCounter.value.min &&
-        +r.data.counter <= +selectedCounter.value.max
-      )
-    })
-    .filter(r => {
-      return +r.data.power >= +selectedPower.value.min && +r.data.power <= +selectedPower.value.max
-    })
-    .filter(r => {
-      if (alt.value) {
-        return r.alt
-      }
-      return true
-    })
-    .filter(r => {
-      if (trigger.value) {
-        return r.data.trigger !== '-'
-      }
-      return true
-    })
-    .filter(r => {
-      if (favToggle.value) {
-        return favs.value.includes(r.data.num)
-      }
-      return true
-    })
-    .sort((a, b) => {
-      const type = ['領航', '角色', '事件', '舞台']
-      const typeA = type.indexOf(a.data.type)
-      const typeB = type.indexOf(b.data.type)
-
-      const byType = typeA - typeB
-
-      const color = a.data.color[0].localeCompare(b.data.color[0], 'zh-hant', {
-        numeric: true,
-        sensitivity: 'base',
-      })
-
-      const power = a.data.power.localeCompare(b.data.power, undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      })
-
-      const cost = a.data.cost[1].localeCompare(b.data.cost[1], undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      })
-
-      const num = a.data.num.localeCompare(b.data.num, undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      })
-
-      return byType || color || cost || power || num
-    })
+  return result
 })
 
 const shouldWatchItems = ref(true)
@@ -508,7 +470,9 @@ watch(items, _val => {
   }
 
   page.value = 1
-  window?.scrollTo({ top: 0, behavior: 'smooth' })
+  if (!dialog.value) {
+    window?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 })
 
 onMounted(async () => {
